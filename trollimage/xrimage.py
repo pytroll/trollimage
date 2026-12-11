@@ -1663,7 +1663,12 @@ class XRImage:
         return self.__class__(xr.concat([rgb, outa.expand_dims("bands")], dim="bands"))
 
     def show(self):
-        """Display the image on screen."""
+        """Display the image on screen or inline in a Jupyter notebook."""
+        if _in_ipynb():
+            from IPython.display import display
+
+            display(self)
+            return
         self.pil_image().show()
 
     def _repr_png_(self):
@@ -1672,6 +1677,17 @@ class XRImage:
         b = io.BytesIO()
         self.pil_image().save(b, format="png")
         return b.getvalue()
+
+
+def _in_ipynb() -> bool:
+    """Return True if running inside a Jupyter/IPython notebook."""
+    try:
+        from IPython import get_ipython
+
+        shell = get_ipython()
+        return shell is not None and "ZMQ" in shell.__class__.__name__
+    except ImportError:
+        return False
 
 
 def _delayed_apply_pil(
