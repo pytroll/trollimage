@@ -717,6 +717,28 @@ class TestXRImage:
             cont = f.read()
             assert cont[0, 2, 2] == fv
 
+    @pytest.mark.parametrize(
+        ("mode", "exp_interp"),
+        [
+            ("L", ["gray", "alpha"]),
+            ("LA", ["gray", "alpha"]),
+            ("RGB", ["red", "green", "blue", "alpha"]),
+            ("RGBA", ["red", "green", "blue", "alpha"]),
+            ("PA", ["palette", "alpha"]),
+        ],
+    )
+    def test_save_geotiff_keep_palette_colorinterp(self, tmp_path, mode, exp_interp):
+        """Test that the alpha band is still marked as alpha when ``keep_palette=True``."""
+        dtype = np.uint8 if mode.startswith("P") else np.float32
+        data = xr.DataArray(
+            da.ones((len(mode), 5, 5), dtype=dtype), dims=["bands", "y", "x"], coords={"bands": list(mode)}
+        )
+        img = xrimage.XRImage(data)
+        test_file = tmp_path / "test.tif"
+        img.save(test_file, keep_palette=True)
+        with rio.open(test_file) as f:
+            assert [interp.name for interp in f.colorinterp] == exp_interp
+
     @pytest.mark.skipif(sys.platform.startswith("win"), reason="'NamedTemporaryFile' not supported on Windows")
     def test_save_geotiff_closed_file(self):
         """Test saving geotiffs when the geotiff file has been closed.
