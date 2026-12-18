@@ -724,11 +724,12 @@ class TestXRImage:
             ("LA", ["gray", "alpha"]),
             ("RGB", ["red", "green", "blue", "alpha"]),
             ("RGBA", ["red", "green", "blue", "alpha"]),
+            ("P", ["palette"]),
             ("PA", ["palette", "alpha"]),
         ],
     )
     def test_save_geotiff_keep_palette_colorinterp(self, tmp_path, mode, exp_interp):
-        """Test that the alpha band is still marked as alpha when ``keep_palette=True``."""
+        """Test that bands are marked based on the image mode when ``keep_palette=True``."""
         dtype = np.uint8 if mode.startswith("P") else np.float32
         data = xr.DataArray(
             da.ones((len(mode), 5, 5), dtype=dtype), dims=["bands", "y", "x"], coords={"bands": list(mode)}
