@@ -469,7 +469,8 @@ class XRImage:
             **format_kwargs,
         )
         r_file.open()
-        if not keep_palette:
+        if mode != "P":
+            # "P" images have no alpha band to mark and writing the colormap marks the palette band
             from ._xrimage_rasterio import color_interp
 
             r_file.colorinterp = color_interp(data)

@@ -225,6 +225,7 @@ def color_interp(data):
     modes = {
         "L": [ci.gray],
         "LA": [ci.gray, ci.alpha],
+        "PA": [ci.palette, ci.alpha],
         "YCbCr": [ci.Y, ci.Cb, ci.Cr],
         "YCbCrA": [ci.Y, ci.Cb, ci.Cr, ci.alpha],
     }
