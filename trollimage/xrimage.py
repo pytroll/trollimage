@@ -384,7 +384,7 @@ class XRImage:
             closed by the user.
 
         """
-        from ._xrimage_rasterio import RIODataset, RIOFile, split_regular_vs_lazy_tags
+        from ._xrimage_rasterio import RIODataset, RIOFile, color_interp, split_regular_vs_lazy_tags
 
         fformat = fformat or os.path.splitext(filename)[1][1:]
         drivers = {
@@ -469,10 +469,7 @@ class XRImage:
             **format_kwargs,
         )
         r_file.open()
-        if not keep_palette:
-            from ._xrimage_rasterio import color_interp
-
-            r_file.colorinterp = color_interp(data)
+        r_file.colorinterp = color_interp(data)
 
         if keep_palette and cmap is not None:
             if data.dtype != "uint8":
