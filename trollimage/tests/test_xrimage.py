@@ -1431,6 +1431,34 @@ class TestXRImage:
     def test_PA_save(self):
         """Test PA saving."""
 
+    @pytest.mark.parametrize(("source", "target"), [("RGB", "L"), ("RGBA", "LA"), ("RGB", "LA"), ("RGBA", "L")])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64, np.uint8])
+    def test_convert_rgb_to_grayscale(self, source, target, dtype):
+        """Check primary colors, white and transparency without computing during conversion."""
+        values = np.array([[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1], [0, 0.5, 1, 0.25]])[: len(source)]
+        scale = 255 if dtype == np.uint8 else 1
+        data = xr.DataArray(
+            (values * scale).astype(dtype)[:, None, :],
+            dims=("bands", "y", "x"),
+            coords={"bands": list(source), "x": [2, 4, 6, 8]},
+            attrs={"sensor": "test"},
+        )
+        image = xrimage.XRImage(data)
+        with assert_maximum_dask_computes(0):
+            output = image.convert(target)
+        assert image.mode == source
+        assert output.mode == target
+        assert output.data.dtype == dtype
+        assert output.data.attrs == data.attrs
+        xr.testing.assert_identical(output.data.x, data.x)
+        expected = np.array([0.299, 0.587, 0.114, 1.0]) * scale
+        if dtype == np.uint8:
+            expected = expected.round()
+        np.testing.assert_allclose(output.data.sel(bands="L").values[0], expected)
+        if target == "LA":
+            alpha = data.values[3] if source == "RGBA" else np.full((1, 4), scale)
+            np.testing.assert_array_equal(output.data.sel(bands="A").values, alpha)
+
     def test_convert_modes(self):
         """Test modes convertions."""
         from trollimage.colormap import Colormap, brbg
