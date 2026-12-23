@@ -258,7 +258,7 @@ class TestXRImage:
         np.testing.assert_allclose(file_data[0], exp[:, :, 0])
         np.testing.assert_allclose(file_data[1], exp[:, :, 1])
         np.testing.assert_allclose(file_data[2], exp[:, :, 2])
-        is_null = (exp == 0).all(axis=2)
+        is_null = (exp == 0).any(axis=2)
         np.testing.assert_allclose(file_data[3][~is_null], 255)  # completely opaque
         np.testing.assert_allclose(file_data[3][is_null], 0)  # completely transparent
 
@@ -1430,6 +1430,39 @@ class TestXRImage:
 
     def test_PA_save(self):
         """Test PA saving."""
+
+    @pytest.mark.parametrize(
+        ("dtype", "missing"),
+        [
+            (np.float32, np.nan),
+            (np.float64, np.nan),
+            (np.uint8, 0),
+            (np.uint8, 255),
+            (np.uint16, 0),
+            (np.uint16, 65535),
+        ],
+    )
+    def test_alpha_transparent_if_any_band_missing(self, dtype, missing):
+        """Check that a pixel missing in any color band is transparent when an alpha band is added."""
+        is_float = np.issubdtype(dtype, np.floating)
+        scale = 255 if is_float else 1
+        # valid, missing in R, missing in G, missing in B, missing in all bands
+        values = np.array([[100] * 5, [150] * 5, [200] * 5], dtype=np.float64) / scale
+        values[[0, 1, 2, 0, 1, 2], [1, 2, 3, 4, 4, 4]] = missing
+        data = xr.DataArray(
+            values[:, None, :].astype(dtype),
+            dims=("bands", "y", "x"),
+            coords={"bands": ["R", "G", "B"]},
+            attrs={} if is_float else {"_FillValue": missing},
+        )
+        img = xrimage.XRImage(data)
+        with assert_maximum_dask_computes(0):
+            rgba = img.convert("RGBA")
+            final_data, final_mode = img.finalize(dtype=np.uint8)
+        opaque = 1 if is_float else np.iinfo(dtype).max
+        np.testing.assert_array_equal(rgba.data.sel(bands="A").values[0], [opaque, 0, 0, 0, 0])
+        assert final_mode == "RGBA"
+        np.testing.assert_array_equal(final_data.sel(bands="A").values[0], [255, 0, 0, 0, 0])
 
     def test_convert_modes(self):
         """Test modes convertions."""

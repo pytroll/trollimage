@@ -686,7 +686,8 @@ class XRImage:
         then it is used to determine invalid "null" pixels instead of
         xarray's `isnull` and `notnull` methods.
 
-        The returned array is 1 where data is valid, 0 where invalid.
+        The returned array is 1 where data is valid in every band, 0 where
+        it is invalid in any band.
 
         """
         not_alpha = [b for b in data.coords["bands"].values if b != "A"]
@@ -695,8 +696,8 @@ class XRImage:
             null_mask = null_mask != fill_value
         else:
             null_mask = null_mask.notnull()
-        # if any of the bands are valid, we don't want transparency
-        null_mask = null_mask.any(dim="bands")
+        # a pixel missing in any band would show an unintended color, so make it transparent
+        null_mask = null_mask.all(dim="bands")
         null_mask = null_mask.expand_dims("bands")
         null_mask["bands"] = ["A"]
         # changes to null_mask attrs should not effect the original attrs
@@ -711,7 +712,8 @@ class XRImage:
         to use the smallest (min) value as fully transparent and the largest
         (max) value as fully opaque. If a `_FillValue` attribute is found for
         integer type data then it is used to identify null values in the data.
-        Otherwise xarray's `isnull` is used.
+        Otherwise xarray's `isnull` is used. A pixel that is null in any band
+        is fully transparent.
 
         For float types the alpha band spans 0 to 1.
 
