@@ -60,7 +60,7 @@ API
 See the :class:`~trollimage.Colormap` API documentation.
 
 Working with LCh colors
------------------------
+=======================
 
 Trollimage interpolates colormap colors in CIELAB LCh. To convert colors
 yourself, use ``convert_colors`` with the color channels on the last axis.
