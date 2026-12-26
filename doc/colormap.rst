@@ -59,6 +59,26 @@ API
 
 See the :class:`~trollimage.Colormap` API documentation.
 
+Working with LCh colors
+=======================
+
+Trollimage interpolates colormap colors in CIELAB LCh. To convert colors
+yourself, use ``convert_colors`` with the color channels on the last axis.
+RGB channels are normalized to [0, 1]. The LCh channels are lightness
+(roughly 0 to 100 for sRGB colors), chroma, and hue in radians from
+``-pi`` to ``pi``. Chroma is not normalized to [0, 1] and can exceed
+120, for example for saturated sRGB blue.
+
+.. code-block:: python
+
+    import numpy as np
+    from trollimage.colorspaces import convert_colors
+
+    rgb = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    lch = convert_colors(rgb, "rgb", "lch")
+    restored = convert_colors(lch, "lch", "rgb")
+    np.testing.assert_allclose(restored, rgb, atol=2e-6)
+
 Default Colormaps
 =================
 
