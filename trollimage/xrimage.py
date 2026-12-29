@@ -16,6 +16,7 @@ import logging
 import numbers
 import os
 import pathlib
+import sys
 import warnings
 from collections.abc import Callable, Sequence
 from typing import IO
@@ -1692,7 +1693,12 @@ class XRImage:
         return self.__class__(xr.concat([rgb, outa.expand_dims("bands")], dim="bands"))
 
     def show(self):
-        """Display the image on screen."""
+        """Display the image on screen or inline in a Jupyter notebook."""
+        if _in_ipynb():
+            from IPython.display import display
+
+            display(self)
+            return
         self.pil_image().show()
 
     def _repr_png_(self):
@@ -1701,6 +1707,16 @@ class XRImage:
         b = io.BytesIO()
         self.pil_image().save(b, format="png")
         return b.getvalue()
+
+
+def _in_ipynb() -> bool:
+    """Return True if running in a Jupyter kernel (notebook, JupyterLab, VS Code, Colab, etc)."""
+    ipython = sys.modules.get("IPython")
+    if ipython is None:
+        # never imported, so this can't be a kernel
+        return False
+    shell_cls = type(ipython.get_ipython())
+    return any(cls.__name__ == "ZMQInteractiveShell" for cls in shell_cls.__mro__)
 
 
 def _delayed_apply_pil(

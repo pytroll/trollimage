@@ -1765,17 +1765,48 @@ class TestXRImage:
     def test_putalpha(self):
         """Test putalpha."""
 
-    def test_show(self):
-        """Test that the show commands calls PIL.show."""
+    @pytest.mark.parametrize(
+        ("shell_bases", "inline"),
+        [
+            (None, False),  # IPython not imported
+            ((), False),  # plain python with IPython imported: get_ipython() is None
+            (("TerminalInteractiveShell",), False),
+            (("ZMQInteractiveShell",), True),
+            (("ZMQInteractiveShell", "Shell"), True),  # subclass, e.g. Colab or Spyder
+        ],
+    )
+    def test_show(self, shell_bases, inline):
+        """Test that show displays inline in a Jupyter kernel and calls PIL.show otherwise."""
+        from types import SimpleNamespace
+
         from trollimage import xrimage
+
+        fake_modules = {"IPython": None, "IPython.display": SimpleNamespace(display=mock.Mock())}
+        if shell_bases is not None:
+            shell = None
+            if shell_bases:
+                shell_cls = object
+                for name in shell_bases:
+                    shell_cls = type(name, (shell_cls,), {})
+                shell = shell_cls()
+            fake_modules["IPython"] = SimpleNamespace(get_ipython=lambda: shell)
 
         data = xr.DataArray(
             np.arange(75).reshape(5, 5, 3) / 75.0, dims=["y", "x", "bands"], coords={"bands": ["R", "G", "B"]}
         )
         img = xrimage.XRImage(data)
-        with mock.patch.object(xrimage.PILImage.Image, "show", return_value=None) as s:
+        with (
+            mock.patch.dict(sys.modules, fake_modules),
+            mock.patch.object(xrimage.PILImage.Image, "show", return_value=None) as pil_show,
+        ):
             img.show()
-            s.assert_called_once()
+        display = fake_modules["IPython.display"].display
+        if inline:
+            display.assert_called_once_with(img)
+            pil_show.assert_not_called()
+        else:
+            display.assert_not_called()
+            pil_show.assert_called_once()
 
     def test_apply_pil(self):
         """Test the apply_pil method."""
