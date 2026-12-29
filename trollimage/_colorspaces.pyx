@@ -107,31 +107,30 @@ def lch2rgb(object lch_arr, object out=None):
 def convert_colors(object input_colors, str in_space, str out_space, object out=None):
     """Convert from one color space to another.
 
-    Color Spaces
-    ^^^^^^^^^^^^
+    .. rubric:: Color Spaces
 
     * **rgb**: Red, Green, and Blue. Each channel should be in a 0 to 1
-        normalized range.
+      normalized range.
     * **lch**: LCh_ab (LCH). The CIELAB Cylindrical Luminance, Chroma, and
-        Hue color space. Luminance values range from about 0 to about 100.
-        Chroma values range from about 0 to 120. Hue is in radians and is
-        from -pi to pi.
-        See the
-        `wikipedia article <https://en.wikipedia.org/wiki/CIELAB_color_space#CIEHLC_cylindrical_model>`_
-        for more information.
+      Hue color space. Luminance values range from about 0 to about 100.
+      Chroma values range from about 0 to 120. Hue is in radians and is
+      from -pi to pi.
+      See the
+      `wikipedia article <https://en.wikipedia.org/wiki/CIELAB_color_space#CIEHLC_cylindrical_model>`_
+      for more information.
     * **lab**: CIELAB. The cartesian version of "lch". Luminance is the same
-        value as LCh. The ``a*`` and ``b*`` values range from about -120 to 120.
-        See the
-        `wikipedia article <https://en.wikipedia.org/wiki/CIELAB_color_space>`_
-        for more info.
+      value as LCh. The ``a*`` and ``b*`` values range from about -120 to 120.
+      See the
+      `wikipedia article <https://en.wikipedia.org/wiki/CIELAB_color_space>`_
+      for more info.
     * **luv**: CIELUV. Luminance and a ``u*`` and ``v*`` start component. The
-        luminance values range from 0 to 100. The u and v values range from
-        about -200 to 200. See the
-        `wikipedia article <https://en.wikipedia.org/wiki/CIELUV>`_ for more
-        info.
+      luminance values range from 0 to 100. The u and v values range from
+      about -200 to 200. See the
+      `wikipedia article <https://en.wikipedia.org/wiki/CIELUV>`_ for more
+      info.
     * **xyz**: CIE XYZ. Values range from about 0 to 1. See the
-        `wikipedia article <https://en.wikipedia.org/wiki/CIE_1931_color_space>`_
-        for more info.
+      `wikipedia article <https://en.wikipedia.org/wiki/CIE_1931_color_space>`_
+      for more info.
 
     Args:
         input_colors: Numpy array of input colors in ``in_space`` color space.

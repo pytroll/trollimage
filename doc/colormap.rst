@@ -57,9 +57,10 @@ Now applying a palette to the data, with sharp edges::
 Color-space conversion
 ======================
 
-Use :func:`trollimage.colorspaces.convert_colors` to convert channel-last
-NumPy arrays between RGB, XYZ, Lab, LCh and Luv. RGB input should be scaled
-to the interval [0, 1].
+Use :func:`trollimage.colorspaces.convert_colors
+<trollimage._colorspaces.convert_colors>` to convert channel-last NumPy arrays
+between RGB, XYZ, Lab, LCh and Luv. RGB input should be scaled to the interval
+[0, 1].
 
 For example, convert two RGB palette entries to Lab and read their
 lightness values from the first channel::
@@ -82,8 +83,6 @@ API
 ===
 
 See the :class:`~trollimage.Colormap` API documentation.
-
-.. autofunction:: trollimage.colorspaces.convert_colors
 
 Default Colormaps
 =================
