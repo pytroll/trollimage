@@ -836,6 +836,34 @@ class XRImage:
         data["bands"] = list(mode)
         return data
 
+    def _rgb2l(self, mode):
+        """Compute luma with the same weights as Image._rgb2l.
+
+        Luma is 0.299 R + 0.587 G + 0.114 B, rounded for integer data. Missing
+        pixels are NaN for float data and the ``_FillValue`` attribute for
+        integer data. Converting to LA keeps the original alpha, except that
+        missing pixels become fully transparent.
+        """
+        self._check_modes(("RGB", "RGBA"))
+        red, green, blue = (self.data.sel(bands=band, drop=True) for band in "RGB")
+        luma = 0.299 * red + 0.587 * green + 0.114 * blue
+        fill_value = self._get_input_fill_value(self.data)
+        if fill_value is None:
+            valid = luma.notnull()
+        else:
+            # unlike NaN, an integer fill value doesn't propagate through the sum
+            valid = (red != fill_value) & (green != fill_value) & (blue != fill_value)
+            luma = luma.where(valid, fill_value)
+        if np.issubdtype(self.data.dtype, np.integer):
+            luma = luma.round().astype(self.data.dtype)
+        channels = [luma]
+        if mode == "LA":
+            alpha = self.data.sel(bands="A", drop=True)
+            channels.append(alpha.where(valid, 0).astype(alpha.dtype))
+        data = xr.concat(channels, dim="bands").assign_coords(bands=list(mode))
+        data.attrs = self.data.attrs.copy()
+        return data
+
     def convert(self, mode):
         """Convert image to *mode*."""
         if mode == self.mode:
@@ -869,6 +897,8 @@ class XRImage:
                 "PA": {"RGBA": self._from_p},
                 "L": {"RGB": self._l2rgb},
                 "LA": {"RGBA": self._l2rgb},
+                "RGB": {"L": self._rgb2l},
+                "RGBA": {"LA": self._rgb2l},
             }
             try:
                 data = cases[self.mode][mode](mode)

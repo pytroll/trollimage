@@ -1431,6 +1431,82 @@ class TestXRImage:
     def test_PA_save(self):
         """Test PA saving."""
 
+    @pytest.mark.parametrize(("source", "target"), [("RGB", "L"), ("RGBA", "LA"), ("RGB", "LA"), ("RGBA", "L")])
+    @pytest.mark.parametrize(
+        ("dtype", "missing"),
+        [
+            (np.float32, np.nan),
+            (np.float64, np.nan),
+            (np.uint8, 0),
+            (np.uint8, 255),
+            (np.uint16, 0),
+            (np.uint16, 65535),
+        ],
+    )
+    def test_convert_rgb_to_grayscale(self, source, target, dtype, missing):
+        """Check the luma weights, alpha and missing pixels without computing during conversion."""
+        is_float = np.issubdtype(dtype, np.floating)
+        scale = 255 if is_float else 1
+        opaque = 1 if is_float else np.iinfo(dtype).max
+        # mostly red, mostly green with a partial alpha, mostly blue,
+        # then missing in R, missing in G, missing in B, missing in all bands
+        values = np.array(
+            [
+                [200, 100, 100, 100, 100, 100, 100],
+                [100, 200, 100, 150, 150, 150, 150],
+                [100, 100, 200, 200, 200, 200, 200],
+            ],
+            dtype=np.float64,
+        )
+        luma = np.array([129.9, 158.7, 111.4])  # 0.299 R + 0.587 G + 0.114 B of the valid pixels
+        values /= scale
+        values[[0, 1, 2, 0, 1, 2], [3, 4, 5, 6, 6, 6]] = missing
+        alpha = np.array([opaque, 64 / scale, opaque, opaque, opaque, opaque, opaque])
+        data = xr.DataArray(
+            np.vstack([values, alpha])[: len(source), None, :].astype(dtype),
+            dims=("bands", "y", "x"),
+            coords={"bands": list(source), "x": [2, 4, 6, 8, 10, 12, 14]},
+            attrs={"sensor": "test"} if is_float else {"sensor": "test", "_FillValue": missing},
+        )
+        image = xrimage.XRImage(data)
+        with assert_maximum_dask_computes(0):
+            output = image.convert(target)
+        assert image.mode == source
+        assert output.mode == target
+        assert output.data.dtype == dtype
+        assert output.data.attrs == data.attrs
+        xr.testing.assert_identical(output.data.x, data.x)
+
+        valid = luma / scale if is_float else luma.round()
+        expected = np.concatenate([valid, [missing] * 4]).astype(dtype)
+        np.testing.assert_allclose(output.data.sel(bands="L").values[0], expected, rtol=1e-6)
+        keeps_alpha = (source, target) == ("RGBA", "LA")
+        if target == "LA":
+            expected = np.array([opaque, alpha[1] if keeps_alpha else opaque, opaque, 0, 0, 0, 0], dtype=dtype)
+            np.testing.assert_array_equal(output.data.sel(bands="A").values[0], expected)
+
+        saved, saved_mode = output.finalize(dtype=np.uint8)
+        assert saved_mode == "LA"
+        np.testing.assert_array_equal(saved.sel(bands="L").values[0, :3], luma.round())
+        exp_alpha = [255, 64 if keeps_alpha else 255, 255, 0, 0, 0, 0]
+        np.testing.assert_array_equal(saved.sel(bands="A").values[0], exp_alpha)
+
+    @pytest.mark.parametrize(("source", "target"), [("RGB", "L"), ("RGBA", "LA"), ("RGB", "LA"), ("RGBA", "L")])
+    @pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+    def test_convert_rgb_to_grayscale_int_without_fill_value(self, source, target, dtype):
+        """Check that the dtype's limits are ordinary data for integers without a ``_FillValue``."""
+        opaque = np.iinfo(dtype).max
+        values = np.array([[0, 0, opaque], [0, 0, opaque], [0, 200, opaque], [opaque, opaque, 64]], dtype=dtype)
+        data = xr.DataArray(values[: len(source), None, :], dims=("bands", "y", "x"), coords={"bands": list(source)})
+        output = xrimage.XRImage(data).convert(target)
+        assert output.data.dtype == dtype
+        np.testing.assert_array_equal(output.data.sel(bands="L").values[0], [0, 23, opaque])
+
+        saved, _ = output.finalize(dtype=np.uint8)
+        np.testing.assert_array_equal(saved.sel(bands="L").values[0], [0, 23, 255])
+        partial_alpha = 64 if (source, target) == ("RGBA", "LA") else 255
+        np.testing.assert_array_equal(saved.sel(bands="A").values[0], [255, 255, partial_alpha])
+
     @pytest.mark.parametrize(
         ("dtype", "missing"),
         [
