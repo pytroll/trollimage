@@ -24,8 +24,8 @@ sys.path.append(os.path.abspath(os.path.dirname(__file__)))
 
 # -- General configuration -----------------------------------------------------
 
-# If your documentation needs a minimal Sphinx version, state it here.
-# needs_sphinx = '1.0'
+# sphinxcontrib.apidoc was merged into Sphinx 8.2.0 as sphinx.ext.apidoc
+needs_sphinx = "8.2.0"
 
 # Add any Sphinx extension module names here, as strings. They can be extensions
 # coming with Sphinx (named 'sphinx.ext.*') or your custom ones.
@@ -33,13 +33,20 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.intersphinx",
     "sphinx.ext.napoleon",
-    "sphinxcontrib.apidoc",
+    "sphinx.ext.apidoc",
     "trollimage_colormap",
 ]
 # API docs
-apidoc_module_dir = "../trollimage"
-apidoc_output_dir = "api"
-apidoc_excluded_paths = []
+apidoc_modules = [
+    {
+        "path": "../trollimage",
+        "destination": "api/",
+    },
+]
+# Private modules hold real API: the compiled ``_colorspaces`` Cython module
+# is where the color conversion functions re-exported by
+# ``trollimage.colorspaces`` are defined and documented.
+apidoc_include_private = True
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
