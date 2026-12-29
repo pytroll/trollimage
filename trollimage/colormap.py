@@ -27,17 +27,17 @@ def colorize(arr, colors, values):
     """Colorize a monochromatic array *arr*, based *colors* given for *values*.
 
     Args:
-        arr (numpy array, numpy masked array, dask array):
+        arr (numpy.ndarray or numpy.ma.MaskedArray or dask.array.Array):
             Data to be mapped to the colors in the colors array using values
             as control points. Data can be any shape, but must represent a
             single (luminance) band of data (not RGB or any other colorspace).
-        colors (numpy array):
+        colors (numpy.ndarray):
             Colors to map the data to. Colors can be RGB or RGBA in the
             0 to 1 range. The array should be in the shape (N, 3 or 4) where
             N is the size of the colormap (the number of colors) and the last
             dimension is the band dimension where each element represents
             Red (R), Green (G), Blue (B), and optionally Alpha (A).
-        values (numpy array):
+        values (numpy.ndarray):
             Control points mapping input data values to the colors to be
             mapped to. Should be one dimension and the same number of elements
             as the ``colors`` array has colors (N).
@@ -74,7 +74,7 @@ def _colorize_dtype(colors):
     """Get the dtype colorize computes in and produces for the given colormap colors.
 
     Float32 and float64 colors are used in their own precision, anything else
-    is converted to float64. :meth:`XRImage.colorize` casts the colormap to the
+    is converted to float64. :meth:`XRImage.colorize <trollimage.xrimage.XRImage.colorize>` casts the colormap to the
     image's dtype beforehand, so float32 images stay float32 end to end.
     """
     if colors.dtype in (np.float32, np.float64):
@@ -173,6 +173,9 @@ def _split_achromatic_control_points(values, lch_colors, chroma_threshold=1e-2):
 def _interpolate_alpha(arr, colors, values, out):
     """Interpolate any alpha channels of ``colors`` into the planes of ``out``."""
     values = np.asarray(values)
+    if values[0] > values[-1]:
+        values = values[::-1]
+        colors = colors[::-1]
     for channel_idx in range(out.shape[0]):
         out[channel_idx] = np.interp(arr, values, colors[:, channel_idx + 3])
 
@@ -195,11 +198,11 @@ def palettize(arr, colors, values):
     """Apply *colors* to *data* from start *values*.
 
     Args:
-        arr (numpy array, numpy masked array, dask array):
+        arr (numpy.ndarray or numpy.ma.MaskedArray or dask.array.Array):
             data to be palettized.
-        colors (numpy array):
+        colors (numpy.ndarray):
             the colors to use (R, G, B)
-        values (numpy array):
+        values (numpy.ndarray):
             the values corresponding to the colors in the array
     """
     if can_be_block_mapped(arr):
@@ -379,7 +382,7 @@ class Colormap:
 
         The Colormap's values will match the range specified even if "min_val"
         is greater than "max_val". To flip the order of the colors, use
-        :meth:`reversed`.
+        :meth:`reverse`.
 
         Args:
             min_val (float): New minimum value for the control points in
@@ -568,7 +571,7 @@ class Colormap:
                 "VRGBA".  If None (default), this is inferred from the dimensions of
                 the data contained in the CSV.  Modes starting with V have in
                 the first column the values to which the color relates.
-            color_scale (number): The value that represents white in the
+            color_scale (int or float): The value that represents white in the
                 numbers describing the colors. Defaults to 255, could also be 1
                 or something else.
         """
@@ -585,7 +588,7 @@ class Colormap:
         The data should contain at least three and at most five columns.
 
         Args:
-            path (str or Pathlib.Path): Path to file containing numpy data.
+            path (str or pathlib.Path): Path to file containing numpy data.
             *args: Additional positional arguments passed on to
                 :meth:`from_ndarray`, documented below.
             **kwargs: Additional keyword arguments passed on to
@@ -594,7 +597,7 @@ class Colormap:
                 "VRGBA".  If None (default), this is inferred from the dimensions of
                 the data contained in the CSV.  Modes starting with V have in
                 the first column the values to which the color relates.
-            color_scale (number): The value that represents white in the
+            color_scale (int or float): The value that represents white in the
                 numbers describing the colors. Defaults to 255, could also be 1
                 or something else.
         """
@@ -618,7 +621,7 @@ class Colormap:
                 "VRGBA".  If None (default), this is inferred from the dimensions of
                 the data contained in the CSV.  Modes starting with V have in
                 the first column the values to which the color relates.
-            color_scale (number): The value that represents white in the
+            color_scale (int or float): The value that represents white in the
                 numbers describing the colors. Defaults to 255, could also be 1
                 or something else.
         """
@@ -638,14 +641,14 @@ class Colormap:
         functionality.
 
         Args:
-            cmap_data (ndarray): Array describing the colours.
+            cmap_data (numpy.ndarray): Array describing the colours.
                 Must have at least three and at most five columns and
                 have a numeric dtype.
             colormap_mode (str or None): Optional. Can be None, "RGB", "RGBA", "VRGB", or
                 "VRGBA".  If None (default), this is inferred from the dimensions of
                 the data contained in the CSV.  Modes starting with V have in
                 the first column the values to which the color relates.
-            color_scale (number): The value that represents white in the
+            color_scale (int or float): The value that represents white in the
                 numbers describing the colors. Defaults to 255, could also be 1
                 or something else.
         """
@@ -680,9 +683,9 @@ class Colormap:
         Args:
             colors (Sequence): List of colors, where each element must itself
                 be a sequence of 3 or 4 numbers (RGB or RGBA).
-            values (array, optional): Values associated with the colors.  If
+            values (numpy.ndarray or None): Values associated with the colors.  If
                 not given, assume linear between 0 and 1.
-            color_scale (number): The value that represents white in the
+            color_scale (int or float): The value that represents white in the
                 numbers describing the colors. Defaults to 255, could also be 1
                 or something else.
         """
@@ -716,13 +719,13 @@ class Colormap:
         or according to ``valid_range``.
 
         Args:
-            palette (ndarray or xarray.DataArray):
+            palette (numpy.ndarray or xarray.DataArray):
                 Array describing colors, possibly with metadata.  If it has a
                 ``palette_meanings`` attribute, this will be used for color
                 interpretation.
             dtype:
                 dtype for the colormap
-            color_scale (number): The value that represents white in the
+            color_scale (int or float): The value that represents white in the
                 numbers describing the colors. Defaults to 255, could also be 1
                 or something else.
             valid_range:

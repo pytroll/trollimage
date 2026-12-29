@@ -54,10 +54,35 @@ Now applying a palette to the data, with sharp edges::
 
 .. image:: _static/phayan.png
 
+Color space conversion
+======================
+
+Use :func:`trollimage.colorspaces.convert_colors
+<trollimage._colorspaces.convert_colors>` to convert channel-last NumPy arrays
+between RGB, XYZ, Lab, LCh and Luv. RGB input should be scaled to the interval
+[0, 1].
+
+For example, convert two RGB palette entries to Lab and read their
+lightness values from the first channel::
+
+    import numpy as np
+    from trollimage.colorspaces import convert_colors
+
+    rgb = np.array([[0.12, 0.36, 0.64], [0.72, 0.82, 0.94]])
+    lab = convert_colors(rgb, "rgb", "lab")
+    lightness = lab[:, 0]
+
+The same function works on an image. For example, convert a row of RGB
+pixels to XYZ and extract its Y channel::
+
+    rgb_row = rgb[np.newaxis, :, :]
+    xyz_row = convert_colors(rgb_row, "rgb", "xyz")
+    luminance = xyz_row[..., 1]
+
 API
 ===
 
-See the :class:`~trollimage.Colormap` API documentation.
+See the :class:`~trollimage.colormap.Colormap` API documentation.
 
 Default Colormaps
 =================

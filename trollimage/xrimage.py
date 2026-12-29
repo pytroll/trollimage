@@ -313,23 +313,23 @@ class XRImage:
         """Save the image using rasterio.
 
         Args:
-            filename (string): The filename to save to.
-            fformat (string): The format to save to. If not specified (default),
+            filename (str): The filename to save to.
+            fformat (str): The format to save to. If not specified (default),
                 it will be infered from the file extension.
-            driver (string): The gdal driver to use. If not specified (default),
+            driver (str): The gdal driver to use. If not specified (default),
                 it will be inferred from the fformat, but you can override the
                 default GeoTIFF driver ("GTiff") with "COG" if you want to create
                 a Cloud_Optimized GeoTIFF (and set `tiled=True,overviews=[]`).
-            fill_value (number): The value to fill the missing data with.
+            fill_value (int or float): The value to fill the missing data with.
                 Default is ``None``, translating to trying to keep the data
                 transparent.
-            dtype (np.dtype): The type to save the data to. Defaults to
+            dtype (numpy.dtype): The type to save the data to. Defaults to
                 np.uint8.
             compute (bool): Whether (default) or not to compute the lazy data.
             tags (dict): Tags to include in the file.
             keep_palette (bool): Whether or not (default) to keep the image in
                 P mode.
-            cmap (colormap): The colormap to use for the data.
+            cmap (trollimage.colormap.Colormap): The colormap to use for the data.
             overviews (list): The reduction factors of the overviews to include
                 in the image, eg::
 
@@ -351,7 +351,7 @@ class XRImage:
                 provided. Common values include `nearest` (default),
                 `bilinear`, `average`, and many others. See the rasterio
                 documentation for more information.
-            scale_offset_tags (Tuple[str, str] or Dict[str, number] or None):
+            scale_offset_tags (Tuple[str, str] or Dict[str, float] or None):
                 If set to a ``(str, str)`` tuple, scale and offset will be
                 stored in GDALMetaData tags.  Those can then be used to
                 retrieve the original data values from pixel values.
@@ -377,14 +377,14 @@ class XRImage:
 
         Returns:
             The filename saved if ``compute`` is ``True``. Otherwise, a two element
-            tuple to be passed to :func:`dask.array.core.store`. The first element
+            tuple to be passed to :func:`dask.array.store`. The first element
             represents the source or sources to save and the second element is the
             target or targets to save to. Sources and targets may be a single object
             or a list of objects. The targets may be file-like objects that must be
             closed by the user.
 
         """
-        from ._xrimage_rasterio import RIODataset, RIOFile, split_regular_vs_lazy_tags
+        from ._xrimage_rasterio import RIODataset, RIOFile, color_interp, split_regular_vs_lazy_tags
 
         fformat = fformat or os.path.splitext(filename)[1][1:]
         drivers = {
@@ -469,10 +469,7 @@ class XRImage:
             **format_kwargs,
         )
         r_file.open()
-        if not keep_palette:
-            from ._xrimage_rasterio import color_interp
-
-            r_file.colorinterp = color_interp(data)
+        r_file.colorinterp = color_interp(data)
 
         if keep_palette and cmap is not None:
             if data.dtype != "uint8":
@@ -689,7 +686,8 @@ class XRImage:
         then it is used to determine invalid "null" pixels instead of
         xarray's `isnull` and `notnull` methods.
 
-        The returned array is 1 where data is valid, 0 where invalid.
+        The returned array is 1 where data is valid in every band, 0 where
+        it is invalid in any band.
 
         """
         not_alpha = [b for b in data.coords["bands"].values if b != "A"]
@@ -698,8 +696,8 @@ class XRImage:
             null_mask = null_mask != fill_value
         else:
             null_mask = null_mask.notnull()
-        # if any of the bands are valid, we don't want transparency
-        null_mask = null_mask.any(dim="bands")
+        # a pixel missing in any band would show an unintended color, so make it transparent
+        null_mask = null_mask.all(dim="bands")
         null_mask = null_mask.expand_dims("bands")
         null_mask["bands"] = ["A"]
         # changes to null_mask attrs should not effect the original attrs
@@ -714,7 +712,8 @@ class XRImage:
         to use the smallest (min) value as fully transparent and the largest
         (max) value as fully opaque. If a `_FillValue` attribute is found for
         integer type data then it is used to identify null values in the data.
-        Otherwise xarray's `isnull` is used.
+        Otherwise xarray's `isnull` is used. A pixel that is null in any band
+        is fully transparent.
 
         For float types the alpha band spans 0 to 1.
 
@@ -997,7 +996,7 @@ class XRImage:
                 result in floating-point data being scaled linearly from 1 to 255.
             dtype (numpy.dtype): Output data type to convert the current image
                 data to. Default is unsigned 8-bit integer
-                (:class:`numpy.uint8`).
+                (:attr:`numpy.uint8`).
             keep_palette (bool): Whether to convert a paletted image to RGB/A
                 or not. If ``False`` (default) then ``P`` mode images will be
                 converted to ``RGB`` and ``PA`` will be converted to ``RGBA``.

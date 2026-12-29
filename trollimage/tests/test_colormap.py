@@ -51,6 +51,11 @@ def _four_rgb_colors():
     ]
 
 
+def _four_alphas():
+    """Alpha values to pair with ``_four_rgb_colors`` (not symmetric so ordering bugs show)."""
+    return [1.0, 0.6, 0.2, 0.0]
+
+
 class TestColormap:
     """Pytest tests for colormap objects."""
 
@@ -415,7 +420,7 @@ class TestColormap:
             np.testing.assert_allclose(output_color, expected_color, atol=0.001)
 
     @pytest.mark.parametrize(
-        ("input_cmap_func", "expected_result"),
+        ("input_cmap_func", "expected_result", "expected_alpha"),
         [
             (
                 _mono_inc_colormap,
@@ -427,6 +432,7 @@ class TestColormap:
                         [0.0, 0.0, 0.0],
                     ]
                 ),
+                np.array([0.8, 0.4, 0.1, 0.0]),
             ),
             (
                 _mono_dec_colormap,
@@ -438,24 +444,27 @@ class TestColormap:
                         [1.0, 1.0, 0.0],
                     ]
                 ),
+                np.array([0.1, 0.4, 0.8, 1.0]),
             ),
         ],
     )
     @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-    def test_colorize_with_interpolation(self, input_cmap_func, expected_result, dtype):
+    @pytest.mark.parametrize("with_alpha", [False, True])
+    def test_colorize_with_interpolation(self, input_cmap_func, expected_result, expected_alpha, dtype, with_alpha):
         """Test colorize where data values require interpolation between colors."""
         data = np.array([1.5, 2.5, 3.5, 4], dtype=dtype)
         cm = input_cmap_func()
+        if with_alpha:
+            cm.colors = np.column_stack([cm.colors, _four_alphas()])
         cm.colors = cm.colors.astype(dtype)
         channels = cm.colorize(data)
         # the colormap's dtype decides the precision of the computation and result
         assert channels.dtype == dtype
-        output_colors = [channels[:, i] for i in range(data.size)]
-        # test each resulting value (each one is an RGB color)
-        np.testing.assert_allclose(output_colors[0], expected_result[0], atol=0.001)
-        np.testing.assert_allclose(output_colors[1], expected_result[1], atol=0.001)
-        np.testing.assert_allclose(output_colors[2], expected_result[2], atol=0.001)
-        np.testing.assert_allclose(output_colors[3], expected_result[3], atol=0.001)
+        assert channels.shape == (4 if with_alpha else 3, data.size)
+        # each column of expected_result is one RGB color, one per data value
+        np.testing.assert_allclose(channels[:3], expected_result.T, atol=0.001)
+        if with_alpha:
+            np.testing.assert_allclose(channels[3], expected_alpha, atol=0.001)
 
     @pytest.mark.parametrize("dtype", [np.float32, np.float64])
     def test_colorize_dask_with_interpolation(self, dtype):
