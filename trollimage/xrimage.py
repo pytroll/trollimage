@@ -1681,7 +1681,7 @@ class XRImage:
 
 
 def _in_ipynb() -> bool:
-    """Return True if running inside a Jupyter/IPython notebook."""
+    """Return True if running in a Jupyter kernel (notebook, JupyterLab, VS Code, Colab, etc)."""
     ipython = sys.modules.get("IPython")
     if ipython is None:
         # never imported, so this can't be a kernel
