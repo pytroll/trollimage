@@ -2,7 +2,9 @@
 #
 
 # You can set these variables from the command line.
-SPHINXOPTS    =
+# Treat warnings (including nitpicky broken references) as errors, like
+# Read the Docs does with fail_on_warning. --keep-going reports them all.
+SPHINXOPTS    ?= -W --keep-going
 SPHINXBUILD   = sphinx-build
 PAPER         =
 BUILDDIR      = _build

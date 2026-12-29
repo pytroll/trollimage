@@ -41,12 +41,18 @@ apidoc_modules = [
     {
         "path": "../trollimage",
         "destination": "api/",
+        # The tests are not API; documenting them only adds noise.
+        "exclude_patterns": ["../trollimage/tests/*"],
     },
 ]
 # Private modules hold real API: the compiled ``_colorspaces`` Cython module
 # is where the color conversion functions re-exported by
 # ``trollimage.colorspaces`` are defined and documented.
 apidoc_include_private = True
+
+# Warn about every cross-reference that cannot be resolved. Without this, a
+# broken reference silently renders as plain text.
+nitpicky = True
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
@@ -238,6 +244,7 @@ man_pages = [
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "numpy": ("https://numpy.org/doc/stable", None),
+    "PIL": ("https://pillow.readthedocs.io/en/stable", None),
     "scipy": ("https://docs.scipy.org/doc/scipy/", None),
     "xarray": ("https://docs.xarray.dev/en/stable", None),
     "dask": ("https://dask.pydata.org/en/latest", None),
