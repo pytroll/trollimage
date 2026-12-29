@@ -184,8 +184,10 @@ ruff format .
 cd doc && make html      # output in doc/_build/html
 ```
 
-- `doc/api/*.rst` is generated at build time by `sphinxcontrib-apidoc` and is gitignored. Never
-  hand-edit those files.
+- `doc/api/*.rst` is generated at build time by `sphinx.ext.apidoc` (built into Sphinx since 8.2,
+  hence `needs_sphinx = "8.2.0"`) and is gitignored. Never hand-edit those files.
+  `apidoc_include_private` is on so the compiled `_colorspaces` module, which is where the
+  functions re-exported by `colorspaces.py` are defined, gets documented.
 - `doc/conf.py` loads a **local custom Sphinx extension**, `doc/trollimage_colormap.py`, which
   provides the `trollimage_colormap` directive that renders colormap swatch PNGs into
   `doc/_static/colormaps/` during the build.
