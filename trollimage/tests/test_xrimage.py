@@ -1633,84 +1633,47 @@ class TestXRImage:
     def test_putalpha(self):
         """Test putalpha."""
 
-    def test_show(self):
-        """Test that the show command calls PIL.show outside a notebook."""
-        from trollimage import xrimage
-
-        data = xr.DataArray(
-            np.arange(75).reshape(5, 5, 3) / 75.0, dims=["y", "x", "bands"], coords={"bands": ["R", "G", "B"]}
-        )
-        img = xrimage.XRImage(data)
-        with (
-            mock.patch.object(xrimage, "_in_ipynb", return_value=False),
-            mock.patch.object(xrimage.PILImage.Image, "show", return_value=None) as s,
-        ):
-            img.show()
-            s.assert_called_once()
-
-    def test_show_in_notebook(self):
-        """Test that show displays inline via IPython.display inside a Jupyter notebook."""
+    @pytest.mark.parametrize(
+        ("shell_bases", "inline"),
+        [
+            (None, False),  # IPython not imported
+            ((), False),  # plain python with IPython imported: get_ipython() is None
+            (("TerminalInteractiveShell",), False),
+            (("ZMQInteractiveShell",), True),
+            (("ZMQInteractiveShell", "Shell"), True),  # subclass, e.g. Colab or Spyder
+        ],
+    )
+    def test_show(self, shell_bases, inline):
+        """Test that show displays inline in a Jupyter kernel and calls PIL.show otherwise."""
         from types import SimpleNamespace
 
         from trollimage import xrimage
 
-        class ZMQInteractiveShell:
-            """Stub matching Jupyter notebook shell class name."""
-
-        fake_display = mock.MagicMock()
-        fake_ipython = SimpleNamespace(get_ipython=lambda: ZMQInteractiveShell())
-        fake_ipython_display = SimpleNamespace(display=fake_display)
+        fake_modules = {"IPython": None, "IPython.display": SimpleNamespace(display=mock.Mock())}
+        if shell_bases is not None:
+            shell = None
+            if shell_bases:
+                shell_cls = object
+                for name in shell_bases:
+                    shell_cls = type(name, (shell_cls,), {})
+                shell = shell_cls()
+            fake_modules["IPython"] = SimpleNamespace(get_ipython=lambda: shell)
 
         data = xr.DataArray(
             np.arange(75).reshape(5, 5, 3) / 75.0, dims=["y", "x", "bands"], coords={"bands": ["R", "G", "B"]}
         )
         img = xrimage.XRImage(data)
         with (
-            mock.patch.dict(sys.modules, {"IPython": fake_ipython, "IPython.display": fake_ipython_display}),
+            mock.patch.dict(sys.modules, fake_modules),
             mock.patch.object(xrimage.PILImage.Image, "show", return_value=None) as pil_show,
         ):
             img.show()
-            fake_display.assert_called_once_with(img)
+        display = fake_modules["IPython.display"].display
+        if inline:
+            display.assert_called_once_with(img)
             pil_show.assert_not_called()
-
-    def test_show_in_terminal_ipython(self):
-        """Test that show falls back to PIL.show in terminal IPython."""
-        from types import SimpleNamespace
-
-        from trollimage import xrimage
-
-        class TerminalInteractiveShell:
-            """Stub matching terminal IPython shell class name."""
-
-        fake_display = mock.MagicMock()
-        fake_ipython = SimpleNamespace(get_ipython=lambda: TerminalInteractiveShell())
-        fake_ipython_display = SimpleNamespace(display=fake_display)
-
-        data = xr.DataArray(
-            np.arange(75).reshape(5, 5, 3) / 75.0, dims=["y", "x", "bands"], coords={"bands": ["R", "G", "B"]}
-        )
-        img = xrimage.XRImage(data)
-        with (
-            mock.patch.dict(sys.modules, {"IPython": fake_ipython, "IPython.display": fake_ipython_display}),
-            mock.patch.object(xrimage.PILImage.Image, "show", return_value=None) as pil_show,
-        ):
-            img.show()
-            fake_display.assert_not_called()
-            pil_show.assert_called_once()
-
-    def test_show_without_ipython(self):
-        """Test that show falls back to PIL.show when IPython is not installed."""
-        from trollimage import xrimage
-
-        data = xr.DataArray(
-            np.arange(75).reshape(5, 5, 3) / 75.0, dims=["y", "x", "bands"], coords={"bands": ["R", "G", "B"]}
-        )
-        img = xrimage.XRImage(data)
-        with (
-            mock.patch.dict(sys.modules, {"IPython": None}),
-            mock.patch.object(xrimage.PILImage.Image, "show", return_value=None) as pil_show,
-        ):
-            img.show()
+        else:
+            display.assert_not_called()
             pil_show.assert_called_once()
 
     def test_apply_pil(self):

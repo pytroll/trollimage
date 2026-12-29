@@ -16,6 +16,7 @@ import logging
 import numbers
 import os
 import pathlib
+import sys
 import warnings
 from collections.abc import Callable, Sequence
 from typing import IO
@@ -1681,13 +1682,12 @@ class XRImage:
 
 def _in_ipynb() -> bool:
     """Return True if running inside a Jupyter/IPython notebook."""
-    try:
-        from IPython import get_ipython
-
-        shell = get_ipython()
-        return shell is not None and "ZMQ" in shell.__class__.__name__
-    except ImportError:
+    ipython = sys.modules.get("IPython")
+    if ipython is None:
+        # never imported, so this can't be a kernel
         return False
+    shell_cls = type(ipython.get_ipython())
+    return any(cls.__name__ == "ZMQInteractiveShell" for cls in shell_cls.__mro__)
 
 
 def _delayed_apply_pil(
