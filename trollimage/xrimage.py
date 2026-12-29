@@ -889,10 +889,6 @@ class XRImage:
             coords["bands"] = list(mode)
             data = xr.DataArray(no_alpha, coords=coords, attrs=self.data.attrs, dims=self.data.dims)
             new_img = XRImage(data)
-        elif self.mode == "RGB" and mode == "LA":
-            # An RGB alpha is opaque if any band is valid, but the luma needs all of them.
-            # Create the alpha from the luma so that every missing pixel is transparent.
-            new_img = self.convert("L").convert(mode)
         elif mode.endswith("A") and not self.mode.endswith("A"):
             img = self.convert(self.mode + "A")
             new_img = img.convert(mode)
