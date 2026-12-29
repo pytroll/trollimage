@@ -458,6 +458,39 @@ class TestColormap:
         np.testing.assert_allclose(output_colors[3], expected_result[3], atol=0.001)
 
     @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    @pytest.mark.parametrize("reverse", [False, True])
+    @pytest.mark.parametrize("kind", ["numpy", "masked", "dask"])
+    @pytest.mark.parametrize("alpha", [[0.0, 0.4, 1.0], [1.0, 0.2, 0.7]])
+    def test_colorize_rgba_alpha_order(self, dtype, reverse, kind, alpha):
+        """Interpolate alpha consistently for increasing and decreasing colormaps."""
+        values = np.array([1.0, 2.0, 4.0], dtype=dtype)
+        colors = np.array(
+            [[0.2, 0.3, 0.4, alpha[0]], [0.4, 0.7, 0.2, alpha[1]], [0.8, 0.4, 0.7, alpha[2]]], dtype=dtype
+        )
+        data = np.array([0, 1, 1.5, 2, 3, 4, 5, np.nan], dtype=dtype).reshape(2, 4)
+        expected = np.interp(data, values, colors[:, 3]).astype(dtype)
+        if reverse:
+            values, colors = values[::-1], colors[::-1]
+        cmap = colormap.Colormap(values=values, colors=colors)
+        if kind == "dask":
+            import dask.array as da
+
+            data = da.from_array(data, chunks=(1, 2))
+        elif kind == "masked":
+            data = np.ma.array(data, mask=[[False, True, False, False], [False, False, True, False]])
+        result = cmap.colorize(data)
+        if kind == "dask":
+            result = result.compute(scheduler="synchronous")
+        if kind == "masked":
+            np.testing.assert_array_equal(result[3].mask, data.mask)
+            expected = expected[~data.mask]
+            result = result[3].compressed()
+        else:
+            result = result[3]
+        assert result.dtype == dtype
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
     def test_colorize_dask_with_interpolation(self, dtype):
         """Test colorize dask arrays."""
         import dask.array as da

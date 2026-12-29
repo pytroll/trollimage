@@ -173,6 +173,9 @@ def _split_achromatic_control_points(values, lch_colors, chroma_threshold=1e-2):
 def _interpolate_alpha(arr, colors, values, out):
     """Interpolate any alpha channels of ``colors`` into the planes of ``out``."""
     values = np.asarray(values)
+    if values[0] > values[-1]:
+        values = values[::-1]
+        colors = colors[::-1]
     for channel_idx in range(out.shape[0]):
         out[channel_idx] = np.interp(arr, values, colors[:, channel_idx + 3])
 
