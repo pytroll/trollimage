@@ -1432,34 +1432,6 @@ class TestXRImage:
         """Test PA saving."""
 
     @pytest.mark.parametrize(("source", "target"), [("RGB", "L"), ("RGBA", "LA"), ("RGB", "LA"), ("RGBA", "L")])
-    @pytest.mark.parametrize("dtype", [np.float32, np.float64, np.uint8])
-    def test_convert_rgb_to_grayscale(self, source, target, dtype):
-        """Check primary colors, white and transparency without computing during conversion."""
-        values = np.array([[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1], [0, 0.5, 1, 0.25]])[: len(source)]
-        scale = 255 if dtype == np.uint8 else 1
-        data = xr.DataArray(
-            (values * scale).astype(dtype)[:, None, :],
-            dims=("bands", "y", "x"),
-            coords={"bands": list(source), "x": [2, 4, 6, 8]},
-            attrs={"sensor": "test"},
-        )
-        image = xrimage.XRImage(data)
-        with assert_maximum_dask_computes(0):
-            output = image.convert(target)
-        assert image.mode == source
-        assert output.mode == target
-        assert output.data.dtype == dtype
-        assert output.data.attrs == data.attrs
-        xr.testing.assert_identical(output.data.x, data.x)
-        expected = np.array([0.299, 0.587, 0.114, 1.0]) * scale
-        if dtype == np.uint8:
-            expected = expected.round()
-        np.testing.assert_allclose(output.data.sel(bands="L").values[0], expected)
-        if target == "LA":
-            alpha = data.values[3] if source == "RGBA" else np.full((1, 4), scale)
-            np.testing.assert_array_equal(output.data.sel(bands="A").values, alpha)
-
-    @pytest.mark.parametrize(("source", "target"), [("RGB", "L"), ("RGBA", "LA"), ("RGB", "LA"), ("RGBA", "L")])
     @pytest.mark.parametrize(
         ("dtype", "missing"),
         [
@@ -1471,40 +1443,53 @@ class TestXRImage:
             (np.uint16, 65535),
         ],
     )
-    def test_convert_rgb_to_grayscale_missing_pixels(self, source, target, dtype, missing):
-        """Check that a pixel missing in any color band is missing in the result and transparent once saved."""
+    def test_convert_rgb_to_grayscale(self, source, target, dtype, missing):
+        """Check the luma weights, alpha and missing pixels without computing during conversion."""
         is_float = np.issubdtype(dtype, np.floating)
         scale = 255 if is_float else 1
         opaque = 1 if is_float else np.iinfo(dtype).max
-        # valid, valid with a partial alpha, missing in R, missing in G, missing in B, missing in all bands
-        values = np.array([[100] * 6, [150] * 6, [200] * 6], dtype=np.float64) / scale
-        values[[0, 1, 2, 0, 1, 2], [2, 3, 4, 5, 5, 5]] = missing
-        alpha = np.array([opaque, 64 / scale, opaque, opaque, opaque, opaque])
+        # mostly red, mostly green with a partial alpha, mostly blue,
+        # then missing in R, missing in G, missing in B, missing in all bands
+        values = np.array(
+            [
+                [200, 100, 100, 100, 100, 100, 100],
+                [100, 200, 100, 150, 150, 150, 150],
+                [100, 100, 200, 200, 200, 200, 200],
+            ],
+            dtype=np.float64,
+        )
+        luma = np.array([129.9, 158.7, 111.4])  # 0.299 R + 0.587 G + 0.114 B of the valid pixels
+        values /= scale
+        values[[0, 1, 2, 0, 1, 2], [3, 4, 5, 6, 6, 6]] = missing
+        alpha = np.array([opaque, 64 / scale, opaque, opaque, opaque, opaque, opaque])
         data = xr.DataArray(
             np.vstack([values, alpha])[: len(source), None, :].astype(dtype),
             dims=("bands", "y", "x"),
-            coords={"bands": list(source), "x": [2, 4, 6, 8, 10, 12]},
+            coords={"bands": list(source), "x": [2, 4, 6, 8, 10, 12, 14]},
             attrs={"sensor": "test"} if is_float else {"sensor": "test", "_FillValue": missing},
         )
+        image = xrimage.XRImage(data)
         with assert_maximum_dask_computes(0):
-            output = xrimage.XRImage(data).convert(target)
+            output = image.convert(target)
+        assert image.mode == source
         assert output.mode == target
         assert output.data.dtype == dtype
         assert output.data.attrs == data.attrs
         xr.testing.assert_identical(output.data.x, data.x)
 
-        luma = 140.75 / scale if is_float else 141
-        expected = np.array([luma, luma, missing, missing, missing, missing], dtype=dtype)
+        valid = luma / scale if is_float else luma.round()
+        expected = np.concatenate([valid, [missing] * 4]).astype(dtype)
         np.testing.assert_allclose(output.data.sel(bands="L").values[0], expected, rtol=1e-6)
         keeps_alpha = (source, target) == ("RGBA", "LA")
         if target == "LA":
-            expected = np.array([opaque, alpha[1] if keeps_alpha else opaque, 0, 0, 0, 0], dtype=dtype)
+            expected = np.array([opaque, alpha[1] if keeps_alpha else opaque, opaque, 0, 0, 0, 0], dtype=dtype)
             np.testing.assert_array_equal(output.data.sel(bands="A").values[0], expected)
 
         saved, saved_mode = output.finalize(dtype=np.uint8)
         assert saved_mode == "LA"
-        np.testing.assert_array_equal(saved.sel(bands="L").values[0, :2], [141, 141])
-        np.testing.assert_array_equal(saved.sel(bands="A").values[0], [255, 64 if keeps_alpha else 255, 0, 0, 0, 0])
+        np.testing.assert_array_equal(saved.sel(bands="L").values[0, :3], luma.round())
+        exp_alpha = [255, 64 if keeps_alpha else 255, 255, 0, 0, 0, 0]
+        np.testing.assert_array_equal(saved.sel(bands="A").values[0], exp_alpha)
 
     @pytest.mark.parametrize(("source", "target"), [("RGB", "L"), ("RGBA", "LA"), ("RGB", "LA"), ("RGBA", "L")])
     @pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
