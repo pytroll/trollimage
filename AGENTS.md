@@ -187,14 +187,23 @@ cd doc && make html      # output in doc/_build/html
 - `doc/api/*.rst` is generated at build time by `sphinx.ext.apidoc` (built into Sphinx since 8.2,
   hence `needs_sphinx = "8.2.0"`) and is gitignored. Never hand-edit those files.
   `apidoc_include_private` is on so the compiled `_colorspaces` module, which is where the
-  functions re-exported by `colorspaces.py` are defined, gets documented.
+  functions re-exported by `colorspaces.py` are defined, gets documented. `trollimage/tests` is
+  excluded from apidoc; the tests are not API.
 - `doc/conf.py` loads a **local custom Sphinx extension**, `doc/trollimage_colormap.py`, which
   provides the `trollimage_colormap` directive that renders colormap swatch PNGs into
   `doc/_static/colormaps/` during the build.
 - `conf.py` imports `trollimage` to get the version, so the package must be installed and the
   extension built before docs will build.
-- Read the Docs builds with `fail_on_warning: true` (`.readthedocs.yml`). A Sphinx warning breaks
-  the docs build.
+- **Warnings are errors, and broken cross-references are warnings.** `conf.py` sets
+  `nitpicky = True`, so any reference Sphinx cannot resolve warns instead of silently rendering as
+  plain text. `doc/Makefile` defaults `SPHINXOPTS` to `-W --keep-going`, and Read the Docs builds
+  with `fail_on_warning: true` (`.readthedocs.yml`), so either way a warning fails the build.
+  Plain `sphinx-build` needs `-W` passed explicitly: Sphinx has no `conf.py` setting for it.
+- Docstring types are cross-references under nitpicky mode, so write real importable names that
+  resolve through intersphinx — `numpy.ndarray`, `dask.array.Array`, `xarray.DataArray`, `str`,
+  `int or float`, `pathlib.Path` — not prose like `numpy array`, `string` or `number`. numpy
+  documents its scalar types as attributes, so link them with ``:attr:`numpy.uint8` ``, not
+  `:class:`.
 
 ## The public API other projects depend on
 

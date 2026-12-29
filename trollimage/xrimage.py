@@ -313,23 +313,23 @@ class XRImage:
         """Save the image using rasterio.
 
         Args:
-            filename (string): The filename to save to.
-            fformat (string): The format to save to. If not specified (default),
+            filename (str): The filename to save to.
+            fformat (str): The format to save to. If not specified (default),
                 it will be infered from the file extension.
-            driver (string): The gdal driver to use. If not specified (default),
+            driver (str): The gdal driver to use. If not specified (default),
                 it will be inferred from the fformat, but you can override the
                 default GeoTIFF driver ("GTiff") with "COG" if you want to create
                 a Cloud_Optimized GeoTIFF (and set `tiled=True,overviews=[]`).
-            fill_value (number): The value to fill the missing data with.
+            fill_value (int or float): The value to fill the missing data with.
                 Default is ``None``, translating to trying to keep the data
                 transparent.
-            dtype (np.dtype): The type to save the data to. Defaults to
+            dtype (numpy.dtype): The type to save the data to. Defaults to
                 np.uint8.
             compute (bool): Whether (default) or not to compute the lazy data.
             tags (dict): Tags to include in the file.
             keep_palette (bool): Whether or not (default) to keep the image in
                 P mode.
-            cmap (colormap): The colormap to use for the data.
+            cmap (trollimage.colormap.Colormap): The colormap to use for the data.
             overviews (list): The reduction factors of the overviews to include
                 in the image, eg::
 
@@ -351,7 +351,7 @@ class XRImage:
                 provided. Common values include `nearest` (default),
                 `bilinear`, `average`, and many others. See the rasterio
                 documentation for more information.
-            scale_offset_tags (Tuple[str, str] or Dict[str, number] or None):
+            scale_offset_tags (Tuple[str, str] or Dict[str, float] or None):
                 If set to a ``(str, str)`` tuple, scale and offset will be
                 stored in GDALMetaData tags.  Those can then be used to
                 retrieve the original data values from pixel values.
@@ -377,7 +377,7 @@ class XRImage:
 
         Returns:
             The filename saved if ``compute`` is ``True``. Otherwise, a two element
-            tuple to be passed to :func:`dask.array.core.store`. The first element
+            tuple to be passed to :func:`dask.array.store`. The first element
             represents the source or sources to save and the second element is the
             target or targets to save to. Sources and targets may be a single object
             or a list of objects. The targets may be file-like objects that must be
@@ -958,7 +958,7 @@ class XRImage:
                 result in floating-point data being scaled linearly from 1 to 255.
             dtype (numpy.dtype): Output data type to convert the current image
                 data to. Default is unsigned 8-bit integer
-                (:class:`numpy.uint8`).
+                (:attr:`numpy.uint8`).
             keep_palette (bool): Whether to convert a paletted image to RGB/A
                 or not. If ``False`` (default) then ``P`` mode images will be
                 converted to ``RGB`` and ``PA`` will be converted to ``RGBA``.
