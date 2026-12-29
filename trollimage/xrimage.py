@@ -839,7 +839,10 @@ class XRImage:
     def _rgb2l(self, mode):
         """Compute luma with the same weights as Image._rgb2l.
 
-        A pixel missing in any color band is missing in the luma band.
+        Luma is 0.299 R + 0.587 G + 0.114 B, rounded for integer data. Missing
+        pixels are NaN for float data and the ``_FillValue`` attribute for
+        integer data. Converting to LA keeps the original alpha, except that
+        missing pixels become fully transparent.
         """
         self._check_modes(("RGB", "RGBA"))
         red, green, blue = (self.data.sel(bands=band, drop=True) for band in "RGB")
@@ -862,14 +865,7 @@ class XRImage:
         return data
 
     def convert(self, mode):
-        """Convert image to *mode*.
-
-        RGB to grayscale conversion uses 0.299 R + 0.587 G + 0.114 B. A pixel
-        that is missing in any color band is missing in the grayscale image:
-        NaN for float data, the ``_FillValue`` attribute for integer data.
-        Converting RGB or RGBA to LA makes these pixels fully transparent. All
-        other pixels are opaque for RGB and retain the original alpha for RGBA.
-        """
+        """Convert image to *mode*."""
         if mode == self.mode:
             return self.__class__(self.data)
 
