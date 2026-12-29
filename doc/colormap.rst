@@ -82,7 +82,7 @@ pixels to XYZ and extract its Y channel::
 API
 ===
 
-See the :class:`~trollimage.Colormap` API documentation.
+See the :class:`~trollimage.colormap.Colormap` API documentation.
 
 Default Colormaps
 =================
