@@ -54,7 +54,7 @@ Now applying a palette to the data, with sharp edges::
 
 .. image:: _static/phayan.png
 
-Color-space conversion
+Color space conversion
 ======================
 
 Use :func:`trollimage.colorspaces.convert_colors
