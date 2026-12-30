@@ -59,7 +59,8 @@ Color space conversion
 
 Use :func:`trollimage.colorspaces.convert_colors
 <trollimage._colorspaces.convert_colors>` to convert NumPy arrays
-between RGB, XYZ, Lab, LCh and Luv.
+between RGB, XYZ, Lab, LCh and Luv. Input arrays can be of any
+shape, but the color dimension must be the last dimension.
 
 For example, convert two RGB palette entries to Lab and read their
 lightness values from the first channel::
