@@ -58,9 +58,8 @@ Color space conversion
 ======================
 
 Use :func:`trollimage.colorspaces.convert_colors
-<trollimage._colorspaces.convert_colors>` to convert channel-last NumPy arrays
-between RGB, XYZ, Lab, LCh and Luv. RGB input should be scaled to the interval
-[0, 1].
+<trollimage._colorspaces.convert_colors>` to convert NumPy arrays
+between RGB, XYZ, Lab, LCh and Luv.
 
 For example, convert two RGB palette entries to Lab and read their
 lightness values from the first channel::
@@ -72,12 +71,18 @@ lightness values from the first channel::
     lab = convert_colors(rgb, "rgb", "lab")
     lightness = lab[:, 0]
 
+Note that RGB input values should be scaled to the internal [0, 1].
+
 The same function works on an image. For example, convert a row of RGB
 pixels to XYZ and extract its Y channel::
 
     rgb_row = rgb[np.newaxis, :, :]
     xyz_row = convert_colors(rgb_row, "rgb", "xyz")
     luminance = xyz_row[..., 1]
+
+For more information on color spaces and the expected ranges of the values
+see the :func:`~trollimage._colorspaces.convert_colors` function API
+documentation.
 
 API
 ===
