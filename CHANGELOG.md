@@ -1,3 +1,34 @@
+## Version 1.30.0 (2026/12/30)
+
+### Issues Closed
+
+* [Issue 208](https://github.com/pytroll/trollimage/issues/208) - Show images inline in jupyter notebook ([PR 245](https://github.com/pytroll/trollimage/pull/245) by [@dineshjingar2001](https://github.com/dineshjingar2001))
+* [Issue 62](https://github.com/pytroll/trollimage/issues/62) - Lacking documentation on colour spaces ([PR 253](https://github.com/pytroll/trollimage/pull/253) by [@djhoese](https://github.com/djhoese))
+
+In this release 2 issues were closed.
+
+### Pull Requests Merged
+
+#### Bugs fixed
+
+* [PR 251](https://github.com/pytroll/trollimage/pull/251) - Fix alpha interpolation for descending colormaps
+* [PR 248](https://github.com/pytroll/trollimage/pull/248) - Make alpha transparent when any band is missing
+* [PR 246](https://github.com/pytroll/trollimage/pull/246) - Fix alpha band not marked as alpha in geotiffs with keep_palette=True
+
+#### Features added
+
+* [PR 247](https://github.com/pytroll/trollimage/pull/247) - Convert RGB and RGBA to grayscale lazily in XRImage
+* [PR 245](https://github.com/pytroll/trollimage/pull/245) - Display XRImage.show() inline in Jupyter notebooks ([208](https://github.com/pytroll/trollimage/issues/208))
+
+#### Documentation changes
+
+* [PR 253](https://github.com/pytroll/trollimage/pull/253) - Cleanup the color space example documentation ([62](https://github.com/pytroll/trollimage/issues/62))
+* [PR 252](https://github.com/pytroll/trollimage/pull/252) - Enable nitpicky docs builds and fix all broken cross-references
+* [PR 250](https://github.com/pytroll/trollimage/pull/250) - Document public color-space conversion API
+
+In this release 8 pull requests were closed.
+
+
 ## Version 1.29.0 (2026/10/13)
 
 ### Pull Requests Merged
