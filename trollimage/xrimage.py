@@ -724,8 +724,10 @@ class XRImage:
         # if we are using integer data, then alpha needs to be min-int to max-int
         # otherwise for floats we want 0 to 1
         if np.issubdtype(data.dtype, np.integer):
-            # xarray sometimes upcasts this calculation, so cast again
-            null_mask = self._scale_to_dtype(null_mask, data.dtype).astype(data.dtype)
+            # Select the integer endpoints directly. A floating-point scale
+            # cannot represent the maximum of 64-bit integer dtypes exactly.
+            limits = np.iinfo(data.dtype)
+            null_mask = xr.where(null_mask, data.dtype.type(limits.max), data.dtype.type(limits.min))
         attrs = data.attrs.copy()
         data = xr.concat([data, null_mask], dim="bands")
         data.attrs = attrs
@@ -805,6 +807,11 @@ class XRImage:
         elif self.mode.endswith("A"):
             # add a new/fake 'bands' dimension to the end
             alpha = self.data.sel(bands="A").data[..., None]
+            if np.issubdtype(alpha.dtype, np.integer) and np.issubdtype(pal.dtype, np.floating):
+                # Float image bands use alpha in the 0-1 range rather than
+                # the integer data type's minimum and maximum.
+                limits = np.iinfo(alpha.dtype)
+                alpha = (alpha.astype(pal.dtype) - limits.min) / (limits.max - limits.min)
             mode = mode + "A" if not mode.endswith("A") else mode
         else:
             alpha = None
@@ -866,7 +873,13 @@ class XRImage:
         return data
 
     def convert(self, mode):
-        """Convert image to *mode*."""
+        """Convert image to *mode*.
+
+        Palette images ("P" and "PA") can be converted to grayscale ("L"
+        and "LA"). The palette colors, rather than the image's palette indexes,
+        determine the luma. Palette alpha takes precedence over image alpha,
+        as when converting to "RGBA".
+        """
         if mode == self.mode:
             return self.__class__(self.data)
 
@@ -886,6 +899,10 @@ class XRImage:
             coords["bands"] = list(mode)
             data = xr.DataArray(no_alpha, coords=coords, attrs=self.data.attrs, dims=self.data.dims)
             new_img = XRImage(data)
+        elif self.mode in ("P", "PA") and mode in ("L", "LA"):
+            # Expand the palette before using the existing RGB luma conversion.
+            rgb_mode = "RGBA" if mode == "LA" else "RGB"
+            new_img = self.convert(rgb_mode).convert(mode)
         elif mode.endswith("A") and not self.mode.endswith("A"):
             img = self.convert(self.mode + "A")
             new_img = img.convert(mode)

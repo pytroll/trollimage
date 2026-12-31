@@ -1540,6 +1540,75 @@ class TestXRImage:
         assert final_mode == "RGBA"
         np.testing.assert_array_equal(final_data.sel(bands="A").values[0], [255, 0, 0, 0, 0])
 
+    @pytest.mark.parametrize(("source", "target"), [("P", "L"), ("PA", "LA"), ("P", "LA"), ("PA", "L")])
+    @pytest.mark.parametrize("dtype", [np.float32, np.uint8])
+    @pytest.mark.parametrize("rgba_palette", [False, True])
+    def test_convert_palette_to_grayscale(self, source, target, dtype, rgba_palette):
+        """Convert palette colors, rather than indexes, to luma without computing."""
+        indexes = np.array([[2, 0, 1], [1, 2, 0]])
+        alpha = np.array([[1, 0.5, 0], [0.25, 1, 0.75]])
+        if np.issubdtype(dtype, np.integer):
+            alpha = np.rint(alpha * np.iinfo(dtype).max).astype(dtype)
+        values = np.stack([indexes, alpha])[: len(source)].astype(dtype)
+        data = xr.DataArray(
+            da.from_array(values, chunks=(len(source), 1, 2)),
+            dims=("bands", "y", "x"),
+            coords={"bands": list(source), "x": [2, 4, 6], "y": [3, 5]},
+            attrs={"sensor": "test"},
+        )
+        image = xrimage.XRImage(data)
+        palette = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+        if rgba_palette:
+            palette = [color + (a,) for color, a in zip(palette, [0.5, 0.25, 0.75], strict=True)]
+        image.palette = palette
+
+        with assert_maximum_dask_computes(0):
+            output = image.convert(target)
+        assert output.mode == target
+        assert image.mode == source
+        assert image.palette == palette
+        assert output.data.attrs == data.attrs
+        xr.testing.assert_identical(output.data.x, data.x)
+        xr.testing.assert_identical(output.data.y, data.y)
+        np.testing.assert_allclose(output.data.sel(bands="L").values, np.array([0.299, 0.587, 0.114])[indexes])
+        if target == "LA":
+            if rgba_palette:
+                expected_alpha = np.array([0.5, 0.25, 0.75])[indexes]
+            elif source == "PA":
+                expected_alpha = alpha / np.iinfo(dtype).max if np.issubdtype(dtype, np.integer) else alpha
+            else:
+                expected_alpha = np.ones_like(indexes)
+            np.testing.assert_allclose(output.data.sel(bands="A").values, expected_alpha)
+
+    @pytest.mark.parametrize("target", ["RGBA", "LA"])
+    @pytest.mark.parametrize("dtype", [np.uint8, np.int64, np.uint64])
+    def test_convert_integer_palette_fill_value_to_alpha(self, target, dtype):
+        """Keep the transparent palette fill index and normalize added alpha."""
+        data = xr.DataArray(
+            np.array([[[0, 1, 2]]], dtype=dtype),
+            dims=("bands", "y", "x"),
+            coords={"bands": ["P"]},
+            attrs={"_FillValue": 0},
+        )
+        image = xrimage.XRImage(data)
+        image.palette = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+        output = image.convert(target)
+        np.testing.assert_array_equal(output.data.sel(bands="A").values, [[0.0, 1.0, 1.0]])
+
+    @pytest.mark.parametrize("target", ["RGBA", "LA"])
+    def test_palettize_and_convert_with_alpha(self, target):
+        """Convert an image produced by palettize, retaining opaque and masked pixels."""
+        from trollimage.colormap import Colormap
+
+        image = xrimage.XRImage(xr.DataArray(np.array([[0.0, 0.6, np.nan]]), dims=("y", "x")))
+        image.palettize(Colormap((0.0, (1.0, 0.0, 0.0)), (0.5, (0.0, 1.0, 0.0)), (1.0, (0.0, 0.0, 1.0))))
+        with assert_maximum_dask_computes(0):
+            output = image.convert(target)
+        assert output.mode == target
+        np.testing.assert_array_equal(output.data.sel(bands="A").values, [[1.0, 1.0, 0.0]])
+        if target == "LA":
+            np.testing.assert_allclose(output.data.sel(bands="L").values, [[0.299, 0.587, 0.114]])
+
     def test_convert_modes(self):
         """Test modes convertions."""
         from trollimage.colormap import Colormap, brbg
