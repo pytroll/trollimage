@@ -1609,6 +1609,97 @@ class TestXRImage:
         if target == "LA":
             np.testing.assert_allclose(output.data.sel(bands="L").values, [[0.299, 0.587, 0.114]])
 
+    @pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+    @pytest.mark.parametrize("target", ["RGBA", "LA"])
+    @pytest.mark.parametrize("last_opaque", [False, True])
+    def test_palette_review_palettized_integer_alpha(self, dtype, target, last_opaque):
+        """Palettization must retain the alpha range before index upcasting."""
+        from trollimage.colormap import Colormap
+
+        maximum = np.iinfo(dtype).max
+        last_alpha = maximum if last_opaque else 0
+        data = xr.DataArray(
+            np.array([[[0, maximum // 2, maximum]], [[maximum, maximum // 2, last_alpha]]], dtype=dtype),
+            dims=("bands", "y", "x"),
+            coords={"bands": ["L", "A"]},
+        )
+        image = xrimage.XRImage(data)
+        cmap = Colormap((0, (1.0, 0.0, 0.0)), (maximum // 2, (0.0, 1.0, 0.0)), (maximum, (0.0, 0.0, 1.0)))
+        with assert_maximum_dask_computes(0):
+            image.palettize(cmap)
+            result = image.convert(target)
+            final, mode = image.finalize()
+        np.testing.assert_allclose(result.data.sel(bands="A").values, [[1, (maximum // 2) / maximum, int(last_opaque)]])
+        np.testing.assert_array_equal(final.sel(bands="A").values, [[255, 127, 255 if last_opaque else 0]])
+        assert mode == "RGBA"
+
+    @pytest.mark.parametrize("target", ["RGBA", "LA"])
+    def test_palette_review_plain_integer_alpha(self, target):
+        """Plain int64 PA data has no evidence of dtype-limit alpha encoding."""
+        data = xr.DataArray(
+            np.array([[[0, 1, 2]], [[0, 1, 1]]]), dims=("bands", "y", "x"), coords={"bands": ["P", "A"]}
+        )
+        image = xrimage.XRImage(data)
+        image.palette = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+        with assert_maximum_dask_computes(0):
+            result = image.convert(target)
+        np.testing.assert_array_equal(result.data.sel(bands="A").values, [[0, 1, 1]])
+
+    @pytest.mark.parametrize("target", ["L", "LA"])
+    def test_palette_review_fill_index_not_color(self, target):
+        """An index fill value must not mask palette color components."""
+        data = xr.DataArray(
+            np.array([[[0, 1, 2]]], dtype=np.uint8),
+            dims=("bands", "y", "x"),
+            coords={"bands": ["P"]},
+            attrs={"_FillValue": 0, "sensor": "test"},
+        )
+        image = xrimage.XRImage(data)
+        image.palette = [(10, 20, 30), (255, 0, 100), (0, 200, 50)]
+        with assert_maximum_dask_computes(0):
+            result = image.convert(target)
+            final, mode = result.finalize()
+        np.testing.assert_array_equal(result.data.sel(bands="L").values[0, 1:], [88, 123])
+        np.testing.assert_array_equal(final.sel(bands="L").values[0, 1:], [88, 123])
+        np.testing.assert_array_equal(final.sel(bands="A").values, [[0, 255, 255]])
+        assert mode == "LA"
+        assert result.data.attrs["sensor"] == "test"
+        assert image.data.attrs["_FillValue"] == 0
+
+    def test_palette_review_missing_luma_after_palettize(self):
+        """P to L must preserve a missing index as missing luma."""
+        from trollimage.colormap import Colormap
+
+        image = xrimage.XRImage(xr.DataArray(np.array([[0.0, 0.6, np.nan]]), dims=("y", "x")))
+        image.palettize(Colormap((0.0, (1.0, 0.0, 0.0)), (0.5, (0.0, 1.0, 0.0)), (1.0, (0.0, 0.0, 1.0))))
+        with assert_maximum_dask_computes(0):
+            result = image.convert("L")
+            final, mode = result.finalize()
+        np.testing.assert_allclose(result.data.sel(bands="L").values, [[0.299, 0.587, np.nan]])
+        np.testing.assert_array_equal(final.sel(bands="A").values, [[255, 255, 0]])
+        assert mode == "LA"
+        assert "_FillValue" not in result.data.attrs
+
+    def test_palette_review_missing_nan_index(self):
+        """Float NaN palette indexes must not be cast to arbitrary integers."""
+        data = xr.DataArray(np.array([[[0.0, np.nan, 1.0]]]), dims=("bands", "y", "x"), coords={"bands": ["P"]})
+        image = xrimage.XRImage(data)
+        image.palette = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+        with assert_maximum_dask_computes(0):
+            result = image.convert("L")
+        np.testing.assert_allclose(result.data.sel(bands="L").values, [[0.299, np.nan, 0.587]])
+
+    def test_palette_review_valid_transparent_color_is_not_missing(self):
+        """Removing real alpha must not discard a valid transparent color."""
+        data = xr.DataArray(
+            np.array([[[0.0, 1.0]], [[0.0, 1.0]]]), dims=("bands", "y", "x"), coords={"bands": ["P", "A"]}
+        )
+        image = xrimage.XRImage(data)
+        image.palette = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+        with assert_maximum_dask_computes(0):
+            result = image.convert("L")
+        np.testing.assert_allclose(result.data.sel(bands="L").values, [[0.299, 0.587]])
+
     def test_convert_modes(self):
         """Test modes convertions."""
         from trollimage.colormap import Colormap, brbg
