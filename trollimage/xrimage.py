@@ -19,6 +19,7 @@ import pathlib
 import sys
 import warnings
 from collections.abc import Callable, Sequence
+from fractions import Fraction
 from typing import IO
 
 import dask.array as da
@@ -724,10 +725,8 @@ class XRImage:
         # if we are using integer data, then alpha needs to be min-int to max-int
         # otherwise for floats we want 0 to 1
         if np.issubdtype(data.dtype, np.integer):
-            # Select the integer endpoints directly. A floating-point scale
-            # cannot represent the maximum of 64-bit integer dtypes exactly.
-            limits = np.iinfo(data.dtype)
-            null_mask = xr.where(null_mask, data.dtype.type(limits.max), data.dtype.type(limits.min))
+            # xarray sometimes upcasts this calculation, so cast again
+            null_mask = self._scale_to_dtype(null_mask, data.dtype).astype(data.dtype)
         attrs = data.attrs.copy()
         data = xr.concat([data, null_mask], dim="bands")
         data.attrs = attrs
@@ -807,30 +806,11 @@ class XRImage:
         elif self.mode.endswith("A"):
             # add a new/fake 'bands' dimension to the end
             alpha = self.data.sel(bands="A").data[..., None]
-            encoded_dtype = self.data.attrs.get("_palette_alpha_dtype")
-            # Plain int64 palettes historically allow already-scaled alpha
-            # values. Only use the int64 endpoints with explicit provenance.
-            if encoded_dtype is None and alpha.dtype != np.dtype("int64"):
-                encoded_dtype = alpha.dtype
-            if (
-                encoded_dtype is not None
-                and np.issubdtype(np.dtype(encoded_dtype), np.integer)
-                and np.issubdtype(pal.dtype, np.floating)
-            ):
-                limits = np.iinfo(encoded_dtype)
-                alpha = (alpha.astype(pal.dtype) - limits.min) / (limits.max - limits.min)
             mode = mode + "A" if not mode.endswith("A") else mode
         else:
             alpha = None
 
-        indexes = self.data.sel(bands="P", drop=True)
-        # Missing indexes need a safe color lookup; retain in-range fill
-        # colors for alpha-bearing output, where transparency masks the pixel.
-        safe_indexes = indexes.where(indexes.notnull(), 0)
-        fill_index = self.data.attrs.get("_FillValue")
-        if fill_index is not None:
-            safe_indexes = safe_indexes.where((indexes != fill_index) | ((indexes >= 0) & (indexes < pal.shape[0])), 0)
-        flat_indexes = safe_indexes.data.ravel().astype("int64")
+        flat_indexes = self.data.sel(bands="P").data.ravel().astype("int64")
         dim_sizes = ((key, val) for key, val in self.data.sizes.items() if key != "bands")
         dims, new_shape = zip(*dim_sizes, strict=True)
         dims = dims + ("bands",)
@@ -839,13 +819,13 @@ class XRImage:
         coords = dict(self.data.coords)
         coords["bands"] = list(mode)
 
-        attrs = self.data.attrs.copy()
-        # A palette fill value describes an index, never an RGB component.
-        attrs.pop("_FillValue", None)
-        attrs.pop("_palette_alpha_dtype", None)
         if alpha is not None:
-            new_data = da.concatenate((new_data, alpha), axis=-1)
-        return xr.DataArray(new_data, coords=coords, attrs=attrs, dims=dims)
+            new_arr = da.concatenate((new_data, alpha), axis=-1)
+            data = xr.DataArray(new_arr, coords=coords, attrs=self.data.attrs, dims=dims)
+        else:
+            data = xr.DataArray(new_data, coords=coords, attrs=self.data.attrs, dims=dims)
+
+        return data
 
     def _l2rgb(self, mode):
         """Convert from L (black and white) to RGB."""
@@ -887,55 +867,121 @@ class XRImage:
         return data
 
     def _palette_to_grayscale(self, mode):
-        """Expand palette colors and preserve missingness by index, not luma."""
-        rgb_mode = "RGBA" if mode == "LA" else "RGB"
-        result = self.convert(rgb_mode).convert(mode)
+        """Convert palette colors to luma, treating a declared fill as an index."""
+        if not self.palette:
+            raise RuntimeError("Can't convert palettized image, missing palette.")
+        palette = np.asarray(self.palette)
         indexes = self.data.sel(bands="P", drop=True)
+        fill_index = self._get_input_fill_value(self.data)
         valid = indexes.notnull()
-        fill_index = self.data.attrs.get("_FillValue")
         if fill_index is not None:
             valid = valid & (indexes != fill_index)
-        attrs = result.data.attrs.copy()
-        # Integer indexes without a fill value cannot be missing.
-        if fill_index is None and np.issubdtype(indexes.dtype, np.integer):
-            return result
+        # Only missing/out-of-range fill indexes need a substitute for lookup.
+        lookup_valid = indexes.notnull()
+        if fill_index is not None and not 0 <= fill_index < len(palette):
+            lookup_valid = valid
+        safe_indexes = indexes.where(lookup_valid, indexes.dtype.type(0)).data.ravel().astype("int64")
+
+        alpha = None
         if mode == "LA":
-            alpha = result.data.sel(bands="A", drop=True)
-            luma = result.data.sel(bands="L", drop=True)
-            data = xr.concat([luma, alpha.where(valid, 0).astype(alpha.dtype)], dim="bands")
-            data = data.assign_coords(bands=["L", "A"])
+            alpha = self._palette_grayscale_alpha(palette, indexes, safe_indexes, valid, lookup_valid)
+        colors = palette[:, :3]
+        # Use the same luma weights as _rgb2l once per palette entry.
+        # Integer palette entries can be rounded exactly without risking
+        # a floating-point overflow or precision loss at int64 endpoints.
+        if np.issubdtype(palette.dtype, np.integer):
+            luma = np.array(
+                [round(Fraction(299 * r + 587 * g + 114 * b, 1000)) for r, g, b in colors.tolist()],
+                dtype=palette.dtype,
+            )
         else:
-            data = result.data
-            if np.issubdtype(data.dtype, np.integer):
-                # Use a luma-domain sentinel that does not collide with any
-                # palette luma code. Keep integer colors in their native range.
-                palette = np.asarray(self.palette)[:, :3]
-                codes = set(
-                    np.rint(0.299 * palette[:, 0] + 0.587 * palette[:, 1] + 0.114 * palette[:, 2])
-                    .astype(data.dtype)
-                    .tolist()
-                )
-                limits = np.iinfo(data.dtype)
-                sentinel = limits.min
-                while sentinel in codes and sentinel <= limits.max:
-                    sentinel += 1
-                if sentinel > limits.max:
-                    data = data.astype(np.int64)
-                    sentinel = np.iinfo(np.int64).min
-                attrs["_FillValue"] = sentinel
-                data = data.where(valid, data.dtype.type(sentinel))
-            else:
-                data = data.where(valid)
+            luma = 0.299 * colors[:, 0] + 0.587 * colors[:, 1] + 0.114 * colors[:, 2]
+        if alpha is not None:
+            dtype = self._palette_grayscale_dtype(luma, alpha.dtype)
+            luma = luma.astype(dtype)
+            alpha = alpha.astype(dtype)
+        values = da.from_array(luma, chunks=luma.shape)[safe_indexes].reshape(indexes.shape)
+        data = xr.DataArray(values, dims=indexes.dims, coords=indexes.coords)
+        attrs = self.data.attrs.copy()
+        attrs.pop("_FillValue", None)
+        if mode == "L" and (fill_index is not None or not np.issubdtype(indexes.dtype, np.integer)):
+            data, fill = self._mask_palette_luma(data, luma, valid)
+            if fill is not None:
+                attrs["_FillValue"] = fill
+        channels = [data]
+        if alpha is not None:
+            channels.append(xr.DataArray(alpha, dims=indexes.dims, coords=indexes.coords))
+        data = xr.concat(channels, dim="bands").assign_coords(bands=list(mode))
         data.attrs = attrs
         return XRImage(data)
+
+    @staticmethod
+    def _palette_grayscale_dtype(luma, alpha_dtype):
+        """Find a common channel dtype without silently treating raw luma as normalized."""
+        dtype = np.result_type(luma.dtype, alpha_dtype)
+        if not np.issubdtype(luma.dtype, np.integer):
+            return dtype
+        if not np.issubdtype(alpha_dtype, np.integer):
+            raise ValueError(
+                "Cannot combine integer palette luminance and floating-point alpha in LA. "
+                "Use a normalized floating-point palette or convert to L."
+            )
+        if np.issubdtype(dtype, np.integer):
+            return dtype
+        # NumPy promotes mixed int64/uint64 to float64. Check the small,
+        # already materialized palette instead of computing the image.
+        if np.issubdtype(alpha_dtype, np.unsignedinteger) and int(luma.min()) >= 0:
+            return np.dtype(np.uint64)
+        if np.issubdtype(alpha_dtype, np.signedinteger) and int(luma.max()) <= np.iinfo(np.int64).max:
+            return np.dtype(np.int64)
+        raise ValueError("Cannot represent integer palette luminance and alpha in a common integer dtype.")
+
+    def _palette_grayscale_alpha(self, palette, indexes, safe_indexes, valid, lookup_valid):
+        """Select palette alpha or preserve explicit image alpha without rescaling."""
+        if palette.shape[1] == 4:
+            alpha = da.from_array(palette[:, 3], chunks=len(palette))[safe_indexes].reshape(indexes.shape)
+            return da.where(valid.data, alpha, alpha.dtype.type(0))
+        if self.mode == "PA":
+            alpha = self.data.sel(bands="A", drop=True).data
+            return da.where(lookup_valid.data, alpha, alpha.dtype.type(0))
+        # Float palettes are normalized. For integer palettes, retain the
+        # input integer opacity convention rather than narrowing it to the
+        # palette's dtype (for example, uint16 indexes with a uint8 palette).
+        if np.issubdtype(palette.dtype, np.floating):
+            dtype = palette.dtype
+            opaque = 1
+        else:
+            dtype = indexes.dtype if np.issubdtype(indexes.dtype, np.integer) else palette.dtype
+            opaque = np.iinfo(dtype).max
+        transparent = np.iinfo(dtype).min if np.issubdtype(dtype, np.integer) else 0
+        return da.where(valid.data, dtype.type(opaque), dtype.type(transparent))
+
+    @staticmethod
+    def _mask_palette_luma(data, luma, valid):
+        """Apply an unused integer fill code after rounding, or NaN for float colors."""
+        if not np.issubdtype(data.dtype, np.integer):
+            return data.where(valid), None
+        used = set(luma.tolist())
+        limits = np.iinfo(data.dtype)
+        fill = limits.min
+        while fill in used:
+            fill += 1
+        if fill > limits.max:
+            data = data.astype(np.int64)
+            fill = np.iinfo(np.int64).min
+        return data.where(valid, data.dtype.type(fill)), fill
 
     def convert(self, mode):
         """Convert image to *mode*.
 
         Palette images ("P" and "PA") can be converted to grayscale ("L"
-        and "LA"). The palette colors, rather than the image's palette indexes,
-        determine the luma. Palette alpha takes precedence over image alpha,
-        as when converting to "RGBA".
+        and "LA") using the luma of the palette colors. A palette's alpha
+        takes precedence over the image alpha, as in RGB(A) conversion.
+        A declared integer palette fill value is an index, not a color.
+        LA requires a common encoding for grayscale and alpha. For integer
+        palettes with floating-point image alpha, use a normalized floating-point
+        palette instead. Integer combinations with no common lossless dtype
+        also raise ValueError.
         """
         if mode == self.mode:
             return self.__class__(self.data)
@@ -947,20 +993,14 @@ class XRImage:
             data = self._add_alpha(self.data).data
             coords = dict(self.data.coords)
             coords["bands"] = list(mode)
-            attrs = self.data.attrs.copy()
-            if mode == "PA" and np.issubdtype(self.data.dtype, np.integer):
-                attrs["_palette_alpha_dtype"] = self.data.dtype.str
-            data = xr.DataArray(data, coords=coords, attrs=attrs, dims=self.data.dims)
+            data = xr.DataArray(data, coords=coords, attrs=self.data.attrs, dims=self.data.dims)
             new_img = XRImage(data)
         elif mode + "A" == self.mode:
             # Remove the alpha band from our current image
             no_alpha = self.data.sel(bands=[b for b in self.data.coords["bands"].data if b != "A"]).data
             coords = dict(self.data.coords)
             coords["bands"] = list(mode)
-            attrs = self.data.attrs.copy()
-            if mode == "P":
-                attrs.pop("_palette_alpha_dtype", None)
-            data = xr.DataArray(no_alpha, coords=coords, attrs=attrs, dims=self.data.dims)
+            data = xr.DataArray(no_alpha, coords=coords, attrs=self.data.attrs, dims=self.data.dims)
             new_img = XRImage(data)
         elif self.mode in ("P", "PA") and mode in ("L", "LA"):
             new_img = self._palette_to_grayscale(mode)
@@ -1025,9 +1065,14 @@ class XRImage:
     def _scale_and_replace_fill_value(self, data, input_fill_value, fill_value, dtype, scale, replace_fill_value):
         # scale float data to the proper dtype
         # this method doesn't cast yet so that we can keep track of NULL values
+        original = data
         if scale:
             data = self._scale_to_dtype(data, dtype, fill_value)
-        if replace_fill_value:
+        if replace_fill_value and input_fill_value is not None and fill_value is not None:
+            # Clipping may change the input fill code. Compare against the
+            # original samples so clipped valid pixels are not mistaken for fill.
+            data = data.where(original != input_fill_value, dtype(fill_value))
+        elif replace_fill_value:
             data = self._replace_fill_value(data, input_fill_value, fill_value, dtype)
         return data
 
@@ -1672,25 +1717,16 @@ class XRImage:
         l_data = self.data.sel(bands=["L"])
         new_data, self.palette = colormap.palettize(l_data.data)
 
-        old_dtype = self.data.dtype
         if self.mode == "L":
             mode = "P"
         else:
             mode = "PA"
-            if np.issubdtype(old_dtype, np.integer):
-                # Avoid promoting a uint64 alpha band to float64; indices
-                # fit wherever the palette length fits the source dtype.
-                if len(self.palette) - 1 <= np.iinfo(old_dtype).max:
-                    new_data = new_data.astype(old_dtype)
-                self.data.attrs["_palette_alpha_dtype"] = old_dtype.str
             new_data = da.concatenate([new_data, self.data.sel(bands=["A"])], axis=0)
 
+        old_dtype = self.data.dtype
         self.data.data = new_data
         self.data.coords["bands"] = list(mode)
-        # An integer LA image without a source fill value already has an
-        # explicit alpha band. Its final palette bin need not be missing.
-        if mode != "PA" or not np.issubdtype(old_dtype, np.integer) or "_FillValue" in self.data.attrs:
-            self._set_new_fill_value_after_palettize(colormap, old_dtype)
+        self._set_new_fill_value_after_palettize(colormap, old_dtype)
         # See docstring notes above for how scale/offset should be used
         scale_factor, offset = self._get_colormap_scale_offset(colormap)
         self.data.attrs.setdefault("enhancement_history", []).append(
